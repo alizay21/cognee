@@ -56,6 +56,14 @@ async def export(
 ) -> ExportResult | GraphSnapshot:
     """Export a dataset's knowledge graph.
 
+    Reads the graph that ``cognify``/``remember`` built for the dataset. The
+    graph is read inside the dataset's database context: with backend access
+    control on, that is the dataset's own graph database; with it off, it is
+    the process-wide graph store. Use the result to work with
+    memory as Python objects, to back up or move a dataset between Cognee
+    instances (``cogx``), or to hand the graph to other tools (``json``,
+    ``graphml``, ``cypher``).
+
     Args:
         dataset: Dataset name or id. Requires read permission.
         format: One of:
@@ -65,18 +73,36 @@ async def export(
               ``snapshot.model_dump_json()`` /
               ``GraphSnapshot.model_validate_json()``.
             - ``"cogx"`` — re-importable archive directory
-              (``cognee.remember(COGXArchiveSource(path))`` restores it)
-            - ``"json"`` / ``"graphml"`` / ``"cypher"`` — file exports
+              (``cognee.remember(COGXArchiveSource(path))`` restores it).
+              The archive keeps the extracted graph and records provenance,
+              evidence and conflict review verdicts in the record headers,
+              so the default ``preserve`` restore imports that graph instead
+              of extracting it again.
+            - ``"json"`` / ``"graphml"`` / ``"cypher"`` — file exports:
+              nodes/edges JSON, GraphML for Gephi/yEd/NetworkX, and a
+              ``MERGE`` script for Neo4j-compatible databases.
         destination: Output path. Optional for ``pydantic`` (saves JSON when
             given); a directory for ``cogx``; a file otherwise. File formats
-            default to ``<dataset>_export.<ext>`` in the working directory.
+            default to ``<dataset>_export.<ext>`` in the working directory;
+            ``cogx`` defaults to the directory ``<dataset>_cogx``.
         user: User context; defaults to the default user.
         link_relations: ``pydantic`` only — re-attach edges as object
             references on declared relation fields (e.g. ``entity.is_a``),
             turning the snapshot into a traversable object graph.
+        include_permissions: ``cogx`` only — also write the dataset's owner
+            and ACL grants, including user emails and password hashes, to
+            ``permissions.json``. A restore then recreates working accounts
+            and grants on the target instance. Treat the archive as a secret.
+            Importing it requires a superuser.
 
     Returns:
         GraphSnapshot for ``format="pydantic"``, ExportResult otherwise.
+        ExportResult reports the destination and the node and edge counts.
+
+    Raises:
+        ValueError: ``format`` is not a supported export format.
+        DatasetNotFoundError: No dataset with that name is owned by ``user``.
+        PermissionDeniedError: ``user`` lacks read permission on the dataset.
 
     Example::
 
